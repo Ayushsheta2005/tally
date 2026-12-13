@@ -55,6 +55,31 @@ public class Accounts {
         return a;
     }
 
+    /**
+     * Creates every platform account up front. Lazy creation runs in its own transaction and so
+     * needs a second pool connection while the caller holds one; under a burst of first-time
+     * payments that can exhaust the pool. Eager creation keeps the lazy path a cold fallback.
+     */
+    @jakarta.annotation.PostConstruct
+    void createPlatformAccounts() {
+        for (String cur : tally.core.Money.CURRENCIES) {
+            for (AccountKind k : AccountKind.values()) if (!k.merchantOwned) platform(k, cur);
+        }
+    }
+
+    /** Creates a new merchant's accounts in the caller's transaction (they commit with the merchant). */
+    public void createMerchantAccounts(String merchantId) {
+        for (String cur : tally.core.Money.CURRENCIES) {
+            for (AccountKind k : AccountKind.values()) {
+                if (!k.merchantOwned) continue;
+                jdbc.update("""
+                        insert into accounts (owner_type, owner_id, kind, currency, normal_side, has_floor, tracks_balance)
+                        values ('merchant', ?, ?, ?, ?, ?, true) on conflict (owner_type, owner_id, kind, currency) do nothing""",
+                        merchantId, k.dbName, cur, k.normalSide == AccountKind.Side.DEBIT ? "debit" : "credit", k.hasFloor);
+            }
+        }
+    }
+
     /** Natural balance (positive = funds held) of a merchant account, from the running balance. */
     public long merchantBalance(String merchantId, AccountKind kind, String currency) {
         Long raw = jdbc.query(

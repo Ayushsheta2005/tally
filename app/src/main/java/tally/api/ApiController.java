@@ -135,6 +135,7 @@ public class ApiController {
             return c.idem().finish(() -> {
                 String id = Ids.next("mer");
                 jdbc.update("insert into merchants (id, name) values (?, ?)", id, name);
+                accounts.createMerchantAccounts(id);
                 ObjectNode n = Json.object().put("id", id).put("object", "merchant").put("name", name)
                         .put("api_key", auth.createMerchantKey(id));
                 return ApiResponse.ok(n);

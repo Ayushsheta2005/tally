@@ -76,6 +76,19 @@ class UnitTest {
     }
 
     @Test
+    void rateLimiterAllowsBurstThenRefills() throws InterruptedException {
+        TallyProperties p = new TallyProperties();
+        p.setRateLimitPerSecond(20);
+        p.setRateLimitBurst(5);
+        tally.api.RateLimiter rl = new tally.api.RateLimiter(p);
+        for (int i = 0; i < 5; i++) assertTrue(rl.tryAcquire("k"));
+        assertFalse(rl.tryAcquire("k"), "burst exhausted");
+        assertTrue(rl.tryAcquire("other"), "buckets are per key");
+        Thread.sleep(120); // 20/s -> ~2 tokens
+        assertTrue(rl.tryAcquire("k"));
+    }
+
+    @Test
     void rotationSignsWithBothSecrets() {
         Instant now = Instant.now();
         String body = "{}";
