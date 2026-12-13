@@ -207,6 +207,7 @@ public final class ProcessorSim implements AutoCloseable {
     }
 
     private void admin(HttpExchange ex, String method, String path) throws IOException {
+        if (!path.equals("/admin/stats") && !method.equals("POST")) { send(ex, 405, err("method_not_allowed")); return; }
         switch (path) {
             case "/admin/faults" -> {
                 JsonNode b = JSON.readTree(ex.getRequestBody());

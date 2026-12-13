@@ -29,10 +29,29 @@ public final class Params {
         return n == null || n.isNull() ? null : amount(name, n);
     }
 
+    /**
+     * Largest amount accepted anywhere (Stripe's limit). Without it an approved charge whose fee
+     * calculation overflows could never be booked: found in review, see CHANGELOG.
+     */
+    public static final long MAX_AMOUNT = 99_999_999L;
+
     private static long amount(String name, JsonNode n) {
         if (!n.isIntegralNumber() || !n.canConvertToLong() || n.asLong() <= 0) {
             throw ApiException.invalid("parameter_invalid_integer",
                     "Invalid " + name + ": must be a positive integer in the currency's smallest unit.", name);
+        }
+        if (n.asLong() > MAX_AMOUNT) {
+            throw ApiException.invalid("amount_too_large", "Invalid " + name + ": at most " + MAX_AMOUNT + ".", name);
+        }
+        return n.asLong();
+    }
+
+    /** A unix timestamp in seconds (not money, so not subject to MAX_AMOUNT). */
+    public Long optTimestamp(String name) {
+        JsonNode n = body.get(name);
+        if (n == null || n.isNull()) return null;
+        if (!n.isIntegralNumber() || !n.canConvertToLong() || n.asLong() < 0 || n.asLong() > 253_402_300_799L) {
+            throw ApiException.invalid("parameter_invalid_timestamp", "Invalid " + name + ": must be a unix timestamp in seconds.", name);
         }
         return n.asLong();
     }

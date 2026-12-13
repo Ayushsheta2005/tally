@@ -94,7 +94,8 @@ public final class TestApp {
                 "tally.webhook-backoff-cap=400ms",
                 "tally.webhook-max-attempts=6",
                 "tally.webhook-disable-after=1h",
-                "tally.webhook-lease=5s"
+                "tally.webhook-lease=5s",
+                "tally.webhook-allow-private-hosts=true"
         ).map(a -> "--" + a).toArray(String[]::new));
         baseUrl = "http://127.0.0.1:" + ctx.getEnvironment().getProperty("local.server.port");
         jdbc = ctx.getBean(JdbcTemplate.class);

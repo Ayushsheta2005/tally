@@ -4,6 +4,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import tally.db.Tx;
 
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -40,6 +41,16 @@ public class Accounts {
         String cacheKey = ownerType + "/" + ownerId + "/" + kind.dbName + "/" + currency;
         Account cached = cache.get(cacheKey);
         if (cached != null) return cached;
+        // Read on the caller's connection: no second connection on the hot path. Accounts are only
+        // ever inserted by merchant creation or the REQUIRES_NEW fallback below, never in a
+        // transaction that posts, so a row visible here is committed and safe to cache.
+        List<Account> existing = jdbc.query(
+                "select id, tracks_balance from accounts where owner_type = ? and owner_id = ? and kind = ? and currency = ?",
+                (rs, i) -> new Account(rs.getLong(1), kind, currency, rs.getBoolean(2)), ownerType, ownerId, kind.dbName, currency);
+        if (!existing.isEmpty()) {
+            cache.put(cacheKey, existing.get(0));
+            return existing.get(0);
+        }
         Account a = tx.runNew(() -> {
             jdbc.update("""
                     insert into accounts (owner_type, owner_id, kind, currency, normal_side, has_floor, tracks_balance)

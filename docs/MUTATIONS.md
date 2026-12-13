@@ -4,22 +4,29 @@ Each row switches off one safety mechanism (a one-line edit) and runs the normal
 
 | Mechanism disabled | Invariant | Result | Tests that failed |
 |---|---|---|---|
-| Balance floor check removed | I4 | caught |  |
-| Merchant account rows not locked | I4 | caught |  |
-| Running balance not updated | I9 | caught |  |
-| Request hash not compared | I2 | caught |  |
-| Completed phases re-run on retry | I5 | caught |  |
-| No lock fencing | I5 | caught |  |
-| Key lock ignored (concurrent requests run) | I1 | caught |  |
-| Outcomes never stored | I1 | caught |  |
-| New processor key on every call | I1/I6 | caught |  |
-| Payment intent row not locked | I8 | caught |  |
+| Balance floor check removed | I4 | caught | `ApiTest.authErrors`, `ApiTest.automaticPaymentSucceedsAndBooksFee`, `ApiTest.cancelOnlyFromCancelableStates`, `ApiTest.createThenConfirmSeparately` +44 more |
+| Merchant account rows not locked | I4 | caught | `ConcurrencyTest.captureAndCancelRaceHasOneWinner`, `ConcurrencyTest.concurrentPayoutsNeverOverdraw`, `ConcurrencyTest.concurrentRefundsNeverExceedTheCapture`, `ConcurrencyTest.opposingTransfersDoNotDeadlockAndConserveMoney` +20 more |
+| Running balance not updated | I9 | caught | `ApiTest.authErrors`, `ApiTest.automaticPaymentSucceedsAndBooksFee`, `ApiTest.cancelOnlyFromCancelableStates`, `ApiTest.createThenConfirmSeparately` +44 more |
+| Request hash not compared | I2 | caught | `ApiTest.sameKeyDifferentBodyIs422`, `ApiTest.sameKeyOnAnotherEndpointIs422` |
+| Completed phases re-run on retry | I5 | caught | `CrashRecoveryTest.aStalledRequestIsFencedOutWhenItsLockIsTakenOver`, `CrashRecoveryTest.crash at attempt_created, then the client retries`, `CrashRecoveryTest.crash at attempt_created:before_commit, then the client retries`, `CrashRecoveryTest.crash at created, then the client retries` +6 more |
+| No lock fencing | I5 | caught | `CrashRecoveryTest.aStalledRequestIsFencedOutWhenItsLockIsTakenOver` |
+| Key lock ignored (concurrent requests run) | I1 | caught | `CrashRecoveryTest.crash at attempt_created, then the client retries`, `CrashRecoveryTest.crash at attempt_created:before_commit, then the client retries`, `CrashRecoveryTest.crash at created, then the client retries`, `CrashRecoveryTest.crash at created:before_commit, then the client retries` +1 more |
+| Outcomes never stored | I1 | caught | `ApiTest.validationErrorsAreStoredButConflictsAreNot`, `LedgerPropertyTest.ledgerMatchesTheModelUnderFaultsAndRetries` |
+| New processor key on every call | I1/I6 | caught | `ApiTest.manualCaptureCanCaptureLess`, `ApiTest.partialRefundsUpToTheCapturedAmount`, `ConcurrencyTest.captureAndCancelRaceHasOneWinner`, `ConcurrencyTest.concurrentRefundsNeverExceedTheCapture` +12 more |
+| Payment intent row not locked | I8 | caught | `ConcurrencyTest.concurrentRefundsNeverExceedTheCapture`, `CrashRecoveryTest.aStalledRequestIsFencedOutWhenItsLockIsTakenOver`, `CrashRecoveryTest.ambiguousDeclineIsSettledAsDeclined`, `CrashRecoveryTest.crash at attempt_created, the client never comes back` +17 more |
 | Optimistic version check removed | I8 | SURVIVED |  |
-| Refund not reserved against the intent | I4 | caught |  |
-| Reconciler never re-sends lost requests | I6 | caught |  |
-| Event not written with the state change | I7 | caught |  |
-| Dispatcher claims without SKIP LOCKED | I7 | caught |  |
-| Failed webhook counted as delivered | I7 | caught |  |
-| Fee booked one unit short (unbalanced entry) | I3 | caught |  |
+| Refund not reserved against the intent | I4 | caught | `ApiTest.authErrors`, `ApiTest.automaticPaymentSucceedsAndBooksFee`, `ApiTest.cancelOnlyFromCancelableStates`, `ApiTest.createThenConfirmSeparately` +44 more |
+| Reconciler never re-sends lost requests | I6 | caught | `CrashRecoveryTest.aStalledRequestIsFencedOutWhenItsLockIsTakenOver`, `CrashRecoveryTest.ambiguousDeclineIsSettledAsDeclined`, `CrashRecoveryTest.crash at attempt_created, the client never comes back`, `CrashRecoveryTest.crash at attempt_created, then the client retries` +17 more |
+| Event not written with the state change | I7 | caught | `ApiTest.eventsAreWrittenWithTheStateChange`, `CrashRecoveryTest.crash at attempt_created, then the client retries`, `CrashRecoveryTest.crash at attempt_created:before_commit, then the client retries`, `CrashRecoveryTest.crash at created, then the client retries` +7 more |
+| Dispatcher claims without SKIP LOCKED | I7 | caught | `WebhookTest.concurrentDispatchersNeverSendTheSameDeliveryTwiceAtOnce` |
+| Failed webhook counted as delivered | I7 | caught | `WebhookTest.endpointIsDisabledAfterFailingTooLongAndCanReplay`, `WebhookTest.givesUpAfterMaxAttempts`, `WebhookTest.retriesWithBackoffUntilTheReceiverRecovers` |
+| Fee booked one unit short (unbalanced entry) | I3 | caught | `ApiTest.automaticPaymentSucceedsAndBooksFee`, `ApiTest.cancelOnlyFromCancelableStates`, `ApiTest.createThenConfirmSeparately`, `ApiTest.eventsAreWrittenWithTheStateChange` +36 more |
 
 **16 of 17 mutants caught.**
+
+The optimistic `version` check is expected to survive: every transition already holds a `FOR UPDATE` lock on the intent row, so the version check is defence in depth, not the mechanism that enforces I8. Removing the row lock instead *is* caught.
+
+Why some rows list ~48 failures: every integration test re-runs the ledger verifier over the whole
+shared database afterwards. Once one test produces a real violation (an overdrawn account, a
+stale running balance), every later test reports it too. The first failing tests in each row are
+the ones that trigger the violation.

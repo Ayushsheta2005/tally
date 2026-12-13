@@ -89,6 +89,17 @@ class UnitTest {
     }
 
     @Test
+    void webhookUrlsMayNotReachPrivateNetworks() {
+        for (String bad : List.of("http://127.0.0.1:4242/admin/reset", "http://localhost/x", "http://169.254.169.254/latest/meta-data",
+                "http://10.0.0.5/", "http://192.168.1.1/", "http://172.16.0.1/", "http://[::1]/", "http://100.64.0.1/",
+                "ftp://example.com/", "http://user:pw@example.com/", "not a url")) {
+            assertNotNull(tally.events.WebhookUrls.problem(bad, false), bad);
+        }
+        assertNull(tally.events.WebhookUrls.problem("http://127.0.0.1:9099/hook", true), "allowed in dev/test mode");
+        assertNull(tally.events.WebhookUrls.problem("https://93.184.215.14/hook", false), "public address");
+    }
+
+    @Test
     void rotationSignsWithBothSecrets() {
         Instant now = Instant.now();
         String body = "{}";

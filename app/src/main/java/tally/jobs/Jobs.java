@@ -92,53 +92,94 @@ public class Jobs {
         if (scheduler != null) scheduler.shutdownNow();
     }
 
+    /**
+     * Runs {@code item} once per claimed row, each in its own short transaction.
+     *
+     * One transaction per row is deliberate: a batch touching many merchants takes account locks
+     * out of global order and deadlocks against transfers (found by the mixed load test, see
+     * CHANGELOG). A row that keeps failing is skipped for the rest of the run instead of blocking
+     * every row behind it.
+     */
+    private int perRow(String job, java.util.function.Function<List<String>, Boolean> item) {
+        List<String> failed = new java.util.ArrayList<>();
+        int done = 0;
+        for (int i = 0; i < 100; i++) {
+            Boolean did;
+            lastClaimed.remove();
+            try {
+                did = tx.run(() -> item.apply(failed));
+            } catch (RuntimeException e) {
+                log.warn("job {} item failed", job, e);
+                String bad = lastClaimed.get();
+                if (bad == null || failed.contains(bad)) break;
+                failed.add(bad);
+                continue;
+            }
+            if (!Boolean.TRUE.equals(did)) break;
+            done++;
+        }
+        metrics.counter("tally_job_items", "job", job).increment(done);
+        return done;
+    }
+
+    private final ThreadLocal<String> lastClaimed = new ThreadLocal<>();
+
     /** Moves due pending funds into the merchant's available balance. */
     public int releaseAvailableFunds() {
-        return tx.run(() -> {
+        return perRow("availability", failed -> {
             record Due(long id, String merchant, String currency, long amount, String source) {}
-            List<Due> due = jdbc.query("""
-                    select id, merchant_id, currency, amount, source_id from pending_funds
-                    where released_at is null and available_on <= now()
-                    order by available_on limit 100 for update skip locked""",
+            List<Due> due = jdbc.query(con -> {
+                        var ps = con.prepareStatement("""
+                                select id, merchant_id, currency, amount, source_id from pending_funds
+                                where released_at is null and available_on <= now() and not (id::text = any(?))
+                                order by available_on limit 1 for update skip locked""");
+                        ps.setArray(1, con.createArrayOf("text", failed.toArray()));
+                        return ps;
+                    },
                     (rs, i) -> new Due(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getLong(4), rs.getString(5)));
-            for (Due d : due) {
-                ledger.post("funds_available", "payment_intent", d.source(), LedgerWriter.move(
-                        accounts.merchant(d.merchant(), AccountKind.MERCHANT_PENDING, d.currency()),
-                        accounts.merchant(d.merchant(), AccountKind.MERCHANT_AVAILABLE, d.currency()), d.amount()));
-                jdbc.update("update pending_funds set released_at = now() where id = ?", d.id());
-                var obj = tally.core.Json.object().put("object", "balance_transaction").put("source", d.source())
-                        .put("amount", d.amount()).put("currency", d.currency());
-                events.emit(d.merchant(), "balance.available", obj);
-            }
-            metrics.counter("tally_job_items", "job", "availability").increment(due.size());
-            return due.size();
+            if (due.isEmpty()) return false;
+            Due d = due.get(0);
+            lastClaimed.set(String.valueOf(d.id()));
+            ledger.post("funds_available", "payment_intent", d.source(), LedgerWriter.move(
+                    accounts.merchant(d.merchant(), AccountKind.MERCHANT_PENDING, d.currency()),
+                    accounts.merchant(d.merchant(), AccountKind.MERCHANT_AVAILABLE, d.currency()), d.amount()));
+            jdbc.update("update pending_funds set released_at = now() where id = ?", d.id());
+            var obj = tally.core.Json.object().put("object", "balance_transaction").put("source", d.source())
+                    .put("amount", d.amount()).put("currency", d.currency());
+            events.emit(d.merchant(), "balance.available", obj);
+            return true;
         });
     }
 
     /** Completes payouts that reached their arrival time; failed ones are reversed. */
     public int settlePayouts() {
-        return tx.run(() -> {
-            List<Repo.Payout> due = jdbc.query("""
-                    select * from payouts where status = 'in_transit' and arrival_at <= now()
-                    order by arrival_at limit 100 for update skip locked""", Repo.PAYOUT);
-            for (Repo.Payout p : due) {
-                String cur = p.currency();
-                if (p.destination().equals(MoneyMovement.FAILING_DESTINATION)) {
-                    jdbc.update("update payouts set status = 'failed', version = version + 1, updated_at = now() where id = ?", p.id());
-                    ledger.post("payout_failed", "payout", p.id(), LedgerWriter.move(
-                            accounts.platform(AccountKind.PAYOUTS_IN_TRANSIT, cur),
-                            accounts.merchant(p.merchantId(), AccountKind.MERCHANT_AVAILABLE, cur), p.amount()));
-                    events.emit(p.merchantId(), "payout.failed", Repo.view(withStatus(p, "failed")));
-                } else {
-                    jdbc.update("update payouts set status = 'paid', version = version + 1, updated_at = now() where id = ?", p.id());
-                    ledger.post("payout_paid", "payout", p.id(), LedgerWriter.move(
-                            accounts.platform(AccountKind.PAYOUTS_IN_TRANSIT, cur),
-                            accounts.platform(AccountKind.BANK_CASH, cur), p.amount()));
-                    events.emit(p.merchantId(), "payout.paid", Repo.view(withStatus(p, "paid")));
-                }
+        return perRow("payouts", failed -> {
+            List<Repo.Payout> due = jdbc.query(con -> {
+                var ps = con.prepareStatement("""
+                        select * from payouts where status = 'in_transit' and arrival_at <= now()
+                        and not (id = any(?))
+                        order by arrival_at limit 1 for update skip locked""");
+                ps.setArray(1, con.createArrayOf("text", failed.toArray()));
+                return ps;
+            }, Repo.PAYOUT);
+            if (due.isEmpty()) return false;
+            Repo.Payout p = due.get(0);
+            lastClaimed.set(p.id());
+            String cur = p.currency();
+            if (p.destination().equals(MoneyMovement.FAILING_DESTINATION)) {
+                jdbc.update("update payouts set status = 'failed', version = version + 1, updated_at = now() where id = ?", p.id());
+                ledger.post("payout_failed", "payout", p.id(), LedgerWriter.move(
+                        accounts.platform(AccountKind.PAYOUTS_IN_TRANSIT, cur),
+                        accounts.merchant(p.merchantId(), AccountKind.MERCHANT_AVAILABLE, cur), p.amount()));
+                events.emit(p.merchantId(), "payout.failed", Repo.view(withStatus(p, "failed")));
+            } else {
+                jdbc.update("update payouts set status = 'paid', version = version + 1, updated_at = now() where id = ?", p.id());
+                ledger.post("payout_paid", "payout", p.id(), LedgerWriter.move(
+                        accounts.platform(AccountKind.PAYOUTS_IN_TRANSIT, cur),
+                        accounts.platform(AccountKind.BANK_CASH, cur), p.amount()));
+                events.emit(p.merchantId(), "payout.paid", Repo.view(withStatus(p, "paid")));
             }
-            metrics.counter("tally_job_items", "job", "payouts").increment(due.size());
-            return due.size();
+            return true;
         });
     }
 
@@ -182,11 +223,15 @@ public class Jobs {
         });
     }
 
-    /** Deletes idempotency keys past their TTL. */
+    /**
+     * Deletes idempotency keys past their TTL, but never one stopped midway: its next retry must
+     * resume it rather than start a second operation (found in review, see CHANGELOG).
+     */
     public int reapKeys() {
         return jdbc.update("""
                 delete from idempotency_keys where created_at < now() - make_interval(secs => ?)
-                and (locked_at is null or locked_at < now() - make_interval(secs => ?))""",
+                and (locked_at is null or locked_at < now() - make_interval(secs => ?))
+                and recovery_point in ('finished', 'started')""",
                 props.getKeyTtl().toMillis() / 1000.0, props.getLockTimeout().toMillis() / 1000.0);
     }
 }

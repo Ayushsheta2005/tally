@@ -126,6 +126,49 @@ class ConcurrencyTest {
         assertEquals(total, app.available(m, "usd") + app.available(b, "usd"));
     }
 
+    /**
+     * Regression (found by the mixed load test): the funds-release job ran a whole batch of
+     * merchants in one transaction, taking account locks out of global order, and deadlocked
+     * against transfers between the same merchants.
+     */
+    @Test
+    void backgroundJobsRunAlongsideTransfersWithoutDeadlock() throws Exception {
+        List<Merchant> ms = new ArrayList<>();
+        for (int i = 0; i < 6; i++) ms.add(app.merchant("jobs-vs-transfers-" + i));
+        for (Merchant x : ms) {
+            app.post("/v1/payment_intents", x.key(), UUID.randomUUID().toString(),
+                    Map.of("amount", 100_000, "currency", "usd", "payment_method", "pm_card_ok", "confirm", true));
+        }
+        app.settle(); // everyone has an available balance
+        for (int round = 0; round < 15; round++) {
+            // newest merchant first: release order then runs against ascending account-id order
+            for (Merchant x : ms.reversed()) {
+                app.post("/v1/payment_intents", x.key(), UUID.randomUUID().toString(),
+                        Map.of("amount", 1_000, "currency", "usd", "payment_method", "pm_card_ok", "confirm", true));
+            }
+        }
+        // 90 pending-funds rows across 6 merchants; release them while merchants transfer to each other
+        java.util.concurrent.atomic.AtomicInteger job = new java.util.concurrent.atomic.AtomicInteger();
+        List<Resp> rs = race(24, () -> {
+            if (job.getAndIncrement() < 4) {
+                while (app.jobs.releaseAvailableFunds() > 0) { /* drain */ }
+                return new Resp(200, tally.core.Json.object());
+            }
+            Resp last = null;
+            for (int i = 0; i < 10; i++) {
+                Merchant from = ms.get((int) (Math.random() * ms.size()));
+                Merchant to = ms.get((int) (Math.random() * ms.size()));
+                if (from == to) continue;
+                last = app.post("/v1/transfers", from.key(), UUID.randomUUID().toString(),
+                        Map.of("amount", 10, "currency", "usd", "destination", to.id()));
+                if (last.status() != 200) return last;
+            }
+            return last == null ? new Resp(200, tally.core.Json.object()) : last;
+        });
+        for (Resp r : rs) assertEquals(200, r.status(), r.toString());
+        assertEquals(0, app.jdbc.queryForObject("select count(*) from pending_funds where released_at is null", Integer.class));
+    }
+
     @Test
     void captureAndCancelRaceHasOneWinner() throws Exception {
         for (int round = 0; round < 10; round++) {

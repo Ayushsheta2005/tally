@@ -33,7 +33,7 @@ start_stack() {  # $1 = extra app args
     --spring.datasource.url=jdbc:postgresql://127.0.0.1:55440/$DB \
     --tally.availability-delay=0s --tally.payout-delay=2s --tally.reconcile-after=3s \
     --tally.processor-timeout=2s --tally.webhook-backoff-base=1s --tally.webhook-backoff-cap=10s \
-    --logging.level.root=WARN $1 > "$OUT/app.log" 2>&1 &
+    --tally.webhook-allow-private-hosts=true --logging.level.root=WARN $1 > "$OUT/app.log" 2>&1 &
   APP_PID=$!
   for _ in $(seq 1 120); do curl -sf localhost:8080/actuator/health > /dev/null && break; sleep 0.25; done
   curl -sf -XPOST localhost:4242/admin/faults -d "{\"latency_ms\": $SIM_LATENCY_MS}" > /dev/null
@@ -55,7 +55,7 @@ checks() {  # $1 = scenario
   quiesce
   local verify
   verify=$("$JAVA" -jar app/build/libs/tally.jar verify-ledger \
-    --spring.datasource.url=jdbc:postgresql://127.0.0.1:55440/$DB --logging.level.root=ERROR 2>/dev/null | tail -1)
+    --spring.datasource.url=jdbc:postgresql://127.0.0.1:55440/$DB --logging.level.root=ERROR 2>/dev/null | grep -E "ledger OK|PROBLEM" | head -5 | tr "\n" " ")
   local stats; stats=$(curl -s localhost:4242/admin/stats)
   local sim_cap; sim_cap=$(echo "$stats" | python3 -c 'import sys,json;print(json.load(sys.stdin).get("captured_usd",0))')
   local db_cap; db_cap=$($PG -d $DB -c "select coalesce(sum(amount_captured),0) from payment_intents where currency='usd'")
@@ -80,7 +80,8 @@ checks() {  # $1 = scenario
 
 k6run() {  # $1 = script, $2 = name, rest = k6 env flags
   local script=$1 name=$2; shift 2
-  k6 run --quiet --summary-export "$OUT/$name.json" "$@" "loadtest/$script.js" 2>&1 | tail -40 | tee "$OUT/$name.txt"
+  # a crossed threshold is a result to report, not a reason to stop the other scenarios
+  k6 run --quiet --summary-export "$OUT/$name.json" "$@" "loadtest/$script.js" 2>&1 | tail -40 | tee "$OUT/$name.txt" || true
 }
 
 : > "$OUT/checks.md"

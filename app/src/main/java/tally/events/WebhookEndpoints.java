@@ -13,7 +13,6 @@ import tally.core.Params;
 import tally.idem.ApiResponse;
 import tally.idem.IdemContext;
 
-import java.net.URI;
 import java.sql.Array;
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -28,9 +27,11 @@ public class WebhookEndpoints {
             rs.getString("url"), list(rs.getArray("enabled_events")), rs.getString("status"), rs.getTimestamp("created_at"));
 
     private final JdbcTemplate jdbc;
+    private final tally.TallyProperties props;
 
-    public WebhookEndpoints(JdbcTemplate jdbc) {
+    public WebhookEndpoints(JdbcTemplate jdbc, tally.TallyProperties props) {
         this.jdbc = jdbc;
+        this.props = props;
     }
 
     private static List<String> list(Array a) throws SQLException {
@@ -53,14 +54,8 @@ public class WebhookEndpoints {
 
     public ApiResponse create(String merchantId, Params p, IdemContext ctx) {
         String url = p.requireString("url");
-        try {
-            URI u = URI.create(url);
-            if (u.getScheme() == null || !(u.getScheme().equals("http") || u.getScheme().equals("https")) || u.getHost() == null) {
-                throw new IllegalArgumentException();
-            }
-        } catch (IllegalArgumentException e) {
-            throw ApiException.invalid("url_invalid", "url must be an absolute http(s) URL.", "url");
-        }
+        String problem = WebhookUrls.problem(url, props.isWebhookAllowPrivateHosts());
+        if (problem != null) throw ApiException.invalid("url_invalid", "url " + problem + ".", "url");
         List<String> types = new ArrayList<>();
         JsonNode ev = p.raw().get("enabled_events");
         if (ev == null || ev.isNull()) {
@@ -121,7 +116,7 @@ public class WebhookEndpoints {
 
     /** Queues new deliveries of past events (e.g. after an outage on the receiver's side). */
     public ApiResponse replay(String merchantId, String id, Params p, IdemContext ctx) {
-        Long since = p.optAmount("since");
+        Long since = p.optTimestamp("since");
         if (since == null) throw ApiException.missing("since");
         return ctx.finish(() -> {
             Endpoint e = get(merchantId, id);

@@ -111,6 +111,8 @@ class ApiTest {
         assertEquals("amount_too_small", app.post("/v1/payment_intents", m.key(), key(), Map.of("amount", 49, "currency", "usd")).errorCode());
         assertEquals("parameter_invalid_integer", app.post("/v1/payment_intents", m.key(), key(), Map.of("amount", 10.5, "currency", "usd")).errorCode());
         assertEquals("parameter_invalid_integer", app.post("/v1/payment_intents", m.key(), key(), Map.of("amount", -5, "currency", "usd")).errorCode());
+        assertEquals("amount_too_large", app.post("/v1/payment_intents", m.key(), key(),
+                Map.of("amount", 40_000_000_000_000_000L, "currency", "usd", "payment_method", "pm_card_ok", "confirm", true)).errorCode());
         assertEquals("currency_unsupported", app.post("/v1/payment_intents", m.key(), key(), Map.of("amount", 500, "currency", "xyz")).errorCode());
         assertEquals("invalid_json", app.post("/v1/payment_intents", m.key(), key(), "{not json").errorCode());
         Map<String, Object> meta = new HashMap<>();

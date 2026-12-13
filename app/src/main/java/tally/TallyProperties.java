@@ -39,6 +39,8 @@ public class TallyProperties {
     private Duration signatureTolerance = Duration.ofMinutes(5);
     private int dispatcherBatch = 64;
     private int dispatcherThreads = 16;
+    /** Allow webhook URLs on loopback/private networks. Only for local development and tests. */
+    private boolean webhookAllowPrivateHosts = false;
 
     // jobs
     private boolean jobsEnabled = true;
@@ -95,6 +97,8 @@ public class TallyProperties {
     public void setDispatcherBatch(int v) { dispatcherBatch = v; }
     public int getDispatcherThreads() { return dispatcherThreads; }
     public void setDispatcherThreads(int v) { dispatcherThreads = v; }
+    public boolean isWebhookAllowPrivateHosts() { return webhookAllowPrivateHosts; }
+    public void setWebhookAllowPrivateHosts(boolean v) { webhookAllowPrivateHosts = v; }
     public boolean isJobsEnabled() { return jobsEnabled; }
     public void setJobsEnabled(boolean v) { jobsEnabled = v; }
     public Duration getJobInterval() { return jobInterval; }

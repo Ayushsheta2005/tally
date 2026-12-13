@@ -95,6 +95,7 @@ public class Dispatcher implements AutoCloseable {
             metrics.counter("tally_webhook_deliveries", "result", "dead").increment();
             return;
         }
+        String blocked = WebhookUrls.problem(c.url(), props.isWebhookAllowPrivateHosts());
         long t = Instant.now().getEpochSecond();
         List<String> secrets = new ArrayList<>();
         secrets.add(c.secret());
@@ -102,7 +103,9 @@ public class Dispatcher implements AutoCloseable {
         Integer status = null;
         String error = null;
         Timer.Sample sample = Timer.start(metrics);
-        try {
+        if (blocked != null) {
+            error = "destination not allowed: " + blocked; // counts as a failed attempt; never sent
+        } else try {
             HttpRequest req = HttpRequest.newBuilder(URI.create(c.url()))
                     .timeout(props.getWebhookTimeout())
                     .header("Content-Type", "application/json")
