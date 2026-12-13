@@ -63,11 +63,12 @@ public class LedgerVerifier {
                 where pi.amount_refunded <> coalesce(r.s, 0) limit 20""",
                 rs -> { problems.add("refunds of " + rs.getString(1) + ": intent says " + rs.getLong(2) + ", refunds sum " + rs.getLong(3)); });
 
-        // Every captured payment has exactly one pending-funds row of (amount - fee).
+        // Every capture that left the merchant anything has exactly one pending-funds row of (amount - fee).
         jdbc.query("""
                 select pi.id from payment_intents pi left join pending_funds f on f.source_id = pi.id
                 where pi.amount_captured > 0 group by pi.id, pi.amount_captured, pi.fee
-                having count(f.id) <> 1 or coalesce(sum(f.amount), 0) <> pi.amount_captured - pi.fee limit 20""",
+                having count(f.id) <> (case when pi.amount_captured > pi.fee then 1 else 0 end)
+                    or coalesce(sum(f.amount), 0) <> pi.amount_captured - pi.fee limit 20""",
                 rs -> { problems.add("pending funds for " + rs.getString(1) + " do not match the capture"); });
 
         return problems;

@@ -211,6 +211,11 @@ public class PaymentService {
             if (amount > pi.amount()) {
                 throw ApiException.invalid("amount_too_large", "amount_to_capture cannot exceed the authorized amount.", "amount_to_capture");
             }
+            if (amount < props.getMinimumAmount()) {
+                // Below the minimum the fee would swallow the whole capture (found by the property test).
+                throw ApiException.invalid("amount_too_small",
+                        "amount_to_capture must be at least " + props.getMinimumAmount() + ".", "amount_to_capture");
+            }
             String attemptId = Ids.next("pa");
             repo.insertAttempt(attemptId, "capture", piId, null, amount, "tally_" + attemptId);
             ctx.put("attempt", attemptId);

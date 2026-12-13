@@ -7,3 +7,5 @@ build/
 out/
 .DS_Store
 loadtest/out/
+.jqwik-database
+app/.jqwik-database

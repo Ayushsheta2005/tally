@@ -84,6 +84,8 @@ class ApiTest {
         assertEquals(0, app.pending(m, "usd"));
         Resp over = app.post("/v1/payment_intents/" + a.id() + "/capture", m.key(), key(), Map.of("amount_to_capture", 10_001));
         assertEquals(400, over.status());
+        assertEquals("amount_too_small", app.post("/v1/payment_intents/" + a.id() + "/capture", m.key(), key(),
+                Map.of("amount_to_capture", 49)).errorCode());
         Resp c = app.post("/v1/payment_intents/" + a.id() + "/capture", m.key(), key(), Map.of("amount_to_capture", 6_000));
         assertEquals("succeeded", c.str("status"), c.toString());
         assertEquals(6_000, c.num("amount_captured"));
