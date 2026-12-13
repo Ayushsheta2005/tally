@@ -1,0 +1,7 @@
+plugins { id 'application' }
+
+dependencies {
+    implementation 'com.fasterxml.jackson.core:jackson-databind:2.19.2'
+}
+
+application { mainClass = 'tally.sim.ProcessorSim' }

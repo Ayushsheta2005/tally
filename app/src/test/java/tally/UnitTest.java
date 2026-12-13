@@ -1,0 +1,86 @@
+package tally;
+
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import org.junit.jupiter.api.Test;
+import tally.core.Json;
+import tally.core.Money;
+import tally.events.Signer;
+import tally.payments.PaymentStates;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** Pure unit tests: no database, no network. */
+class UnitTest {
+
+    @Test
+    void feeIsPercentagePlusFixedRoundedHalfUp() {
+        assertEquals(320, Money.fee(10_000, 290, 30));      // 290 + 30
+        assertEquals(31, Money.fee(50, 290, 30));           // 1.45 -> 1, + 30
+        assertEquals(32, Money.fee(52, 290, 30));           // 1.508 -> 2, + 30
+        assertEquals(59, Money.fee(1017, 290, 30));         // 29.493 -> 29, + 30
+        assertEquals(60, Money.fee(1018, 290, 30));         // 29.522 -> 30, + 30
+        assertEquals(180, Money.fee(5172, 290, 30));        // 149.988 -> 150, + 30
+    }
+
+    @Test
+    void feeNeverExceedsAmount() {
+        assertEquals(10, Money.fee(10, 290, 30));
+    }
+
+    @Test
+    void feeRejectsNonPositive() {
+        assertThrows(IllegalArgumentException.class, () -> Money.fee(0, 290, 30));
+    }
+
+    @Test
+    void feeOverflowIsAnErrorNotAWrongNumber() {
+        assertThrows(ArithmeticException.class, () -> Money.fee(Long.MAX_VALUE / 2, 290, 30));
+    }
+
+    @Test
+    void canonicalJsonIgnoresKeyOrder() {
+        ObjectNode a = Json.parse("{\"b\":1,\"a\":{\"y\":2,\"x\":[3,{\"q\":1,\"p\":2}]}}");
+        ObjectNode b = Json.parse("{\"a\":{\"x\":[3,{\"p\":2,\"q\":1}],\"y\":2},\"b\":1}");
+        assertEquals(Json.canonical(a), Json.canonical(b));
+        assertNotEquals(Json.canonical(a), Json.canonical(Json.parse("{\"b\":2,\"a\":{}}")));
+    }
+
+    @Test
+    void stateMachineAllowsOnlyListedTransitions() {
+        assertTrue(PaymentStates.allowed("requires_confirmation", "processing"));
+        assertTrue(PaymentStates.allowed("processing", "succeeded"));
+        assertTrue(PaymentStates.allowed("requires_capture", "canceled"));
+        assertFalse(PaymentStates.allowed("succeeded", "canceled"));
+        assertFalse(PaymentStates.allowed("failed", "processing"));
+        assertFalse(PaymentStates.allowed("requires_confirmation", "succeeded"));
+        assertThrows(IllegalStateException.class, () -> PaymentStates.check("canceled", "succeeded"));
+        assertTrue(PaymentStates.terminal("succeeded"));
+        assertFalse(PaymentStates.terminal("processing"));
+    }
+
+    @Test
+    void signatureRoundTrip() {
+        Instant now = Instant.ofEpochSecond(1_800_000_000L);
+        String body = "{\"id\":\"evt_1\"}";
+        String h = Signer.header(now.getEpochSecond(), body, List.of("whsec_a"));
+        assertTrue(Signer.verify(h, body, "whsec_a", Duration.ofMinutes(5), now));
+        assertFalse(Signer.verify(h, body + " ", "whsec_a", Duration.ofMinutes(5), now), "tampered body");
+        assertFalse(Signer.verify(h, body, "whsec_b", Duration.ofMinutes(5), now), "wrong secret");
+        assertFalse(Signer.verify(h, body, "whsec_a", Duration.ofMinutes(5), now.plusSeconds(301)), "stale timestamp");
+        assertFalse(Signer.verify("garbage", body, "whsec_a", Duration.ofMinutes(5), now));
+        assertFalse(Signer.verify(null, body, "whsec_a", Duration.ofMinutes(5), now));
+    }
+
+    @Test
+    void rotationSignsWithBothSecrets() {
+        Instant now = Instant.now();
+        String body = "{}";
+        String h = Signer.header(now.getEpochSecond(), body, List.of("whsec_new", "whsec_old"));
+        assertTrue(Signer.verify(h, body, "whsec_new", Duration.ofMinutes(5), now));
+        assertTrue(Signer.verify(h, body, "whsec_old", Duration.ofMinutes(5), now));
+    }
+}

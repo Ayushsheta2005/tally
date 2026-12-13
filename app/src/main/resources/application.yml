@@ -1,0 +1,41 @@
+spring:
+  application:
+    name: tally
+  datasource:
+    url: ${TALLY_DB_URL:jdbc:postgresql://127.0.0.1:55440/tally}
+    username: ${TALLY_DB_USER:postgres}
+    password: ${TALLY_DB_PASSWORD:}
+    hikari:
+      maximum-pool-size: ${TALLY_DB_POOL:40}
+      connection-timeout: 5000
+  flyway:
+    enabled: true
+  threads:
+    virtual:
+      enabled: true
+
+server:
+  port: ${PORT:8080}
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus,metrics
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+
+tally:
+  admin-key: ${TALLY_ADMIN_KEY:tk_admin_dev_only_change_me}
+  processor-url: ${TALLY_PROCESSOR_URL:http://127.0.0.1:4242}
+  availability-delay: ${TALLY_AVAILABILITY_DELAY:2d}
+  payout-delay: ${TALLY_PAYOUT_DELAY:1d}
+  lock-platform-accounts: ${TALLY_LOCK_PLATFORM_ACCOUNTS:false}
+  rate-limit-per-second: ${TALLY_RATE_LIMIT:0}
+
+logging:
+  level:
+    org.springframework.jdbc: warn
