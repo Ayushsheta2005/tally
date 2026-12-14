@@ -101,7 +101,23 @@ Errors look like `{"error": {"type", "code", "message", "param"}}`. Every POST a
 
 ## Results
 
-See [`docs/RESULTS.md`](docs/RESULTS.md).
+All measured on one laptop with 20 ms of simulated processor latency
+([`docs/RESULTS.md`](docs/RESULTS.md) has the method and caveats):
+
+- **Exactly once under a retry storm.** 4,501 payments were sent as 14,691 requests (three
+  concurrent duplicates each, plus backoff retries) while the processor dropped 15% of replies,
+  failed 5% and timed out 2%. The result was 4,501 payment intents, and the processor's total
+  matched the ledger's to the cent.
+- **300 payments/s** at p50 24 ms / p95 56 ms. A mixed workload ran at 270 req/s with p99 44 ms
+  and zero errors.
+- **The hot-account design doubles throughput:** 625 → 1,237 payments/s, with p99 608 → 155 ms.
+- **Webhooks:** 18,000 deliveries, with commit-to-receiver lag p50 56 ms / p99 110 ms.
+- **67 tests:** crash injection at every phase boundary, races, and a property test checked at
+  1,000 random sequences. Disabling any of 16 safety mechanisms fails the suite
+  ([`docs/MUTATIONS.md`](docs/MUTATIONS.md)).
+- **10 defects found after the code first worked** (a deadlock, SSRF, an overflow that could leave
+  a charge unbooked…). Each one was caught by the load tests, the property test or an independent
+  review, and each is logged with its regression test ([`docs/CHANGELOG.md`](docs/CHANGELOG.md)).
 
 ## Design documents
 
