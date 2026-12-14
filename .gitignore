@@ -9,3 +9,4 @@ out/
 loadtest/out/
 .jqwik-database
 app/.jqwik-database
+docs/PLAN.md

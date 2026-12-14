@@ -121,7 +121,6 @@ All measured on one laptop with 20 ms of simulated processor latency
 
 ## Design documents
 
-- [`docs/PLAN.md`](docs/PLAN.md): the full design
 - [`docs/adr/`](docs/adr): eight decision records
 - [`docs/MUTATIONS.md`](docs/MUTATIONS.md): which tests catch each disabled safety mechanism
 - [`docs/CHANGELOG.md`](docs/CHANGELOG.md): defects found after the code first worked, and how
